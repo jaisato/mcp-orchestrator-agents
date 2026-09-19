@@ -1,0 +1,1 @@
+{"name":"mcp-orchestrator","version":"1.0.0","tools":["doc_search","code_runner"],"observability":["otel","prometheus","grafana"],"hot_swap":"ADAPTER_FILE"}

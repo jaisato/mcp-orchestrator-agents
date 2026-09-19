@@ -1,0 +1,32 @@
+from fastapi import FastAPI
+from pydantic import BaseModel
+from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
+
+app = FastAPI(title="MCP Tool - doc_search")
+FastAPIInstrumentor.instrument_app(app)
+
+DOCS = [
+    {"id":"rag-001","title":"RAG local","text":"Un RAG combina recuperación semántica con generación para responder con contexto trazable."},
+    {"id":"mcp-001","title":"Model Context Protocol","text":"MCP estandariza cómo un agente descubre e invoca tools externas mediante manifiestos y llamadas controladas."},
+    {"id":"otel-001","title":"OpenTelemetry","text":"OpenTelemetry permite emitir trazas, métricas y logs de servicios distribuidos."},
+    {"id":"qlora-001","title":"QLoRA adapters","text":"QLoRA entrena adaptadores eficientes sobre modelos base cuantizados para especializar comportamiento."},
+]
+class Invoke(BaseModel):
+    tool: str
+    input: dict
+    tenant: str = "demo"
+
+@app.get("/mcp/manifest")
+def manifest():
+    return {"name":"doc_search","description":"Busca documentos locales de IA engineering","input_schema":{"q":"string"}}
+
+@app.post("/mcp/invoke")
+def invoke(req: Invoke):
+    q = str(req.input.get("q", "")).lower()
+    hits = []
+    for doc in DOCS:
+        score = sum(1 for term in q.split() if term in (doc["title"]+" "+doc["text"]).lower())
+        if score > 0:
+            hits.append({**doc, "score": score})
+    hits = sorted(hits, key=lambda x: x["score"], reverse=True)[:3] or DOCS[:2]
+    return {"status":"ok", "data":{"query": q, "hits": hits}}

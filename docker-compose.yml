@@ -1,0 +1,50 @@
+services:
+  orchestrator:
+    build: ./orchestrator
+    ports: ["8080:8080"]
+    environment:
+      DOC_SEARCH_URL: http://tool-doc-search:8091
+      CODE_RUNNER_URL: http://tool-code-runner:8092
+      ADAPTER_TARBALL: /app/adapters/${ADAPTER_FILE:-adapter_v1.tar.gz}
+      OTEL_SERVICE_NAME: mcp-orchestrator
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+      OTEL_EXPORTER_OTLP_INSECURE: "true"
+    volumes:
+      - ./adapters:/app/adapters:ro
+    depends_on: [tool-doc-search, tool-code-runner, otel-collector]
+  tool-doc-search:
+    build: ./tools/doc_search
+    ports: ["8091:8091"]
+    environment:
+      OTEL_SERVICE_NAME: mcp-tool-doc-search
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+      OTEL_EXPORTER_OTLP_INSECURE: "true"
+    depends_on: [otel-collector]
+  tool-code-runner:
+    build: ./tools/code_runner
+    ports: ["8092:8092"]
+    environment:
+      OTEL_SERVICE_NAME: mcp-tool-code-runner
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+      OTEL_EXPORTER_OTLP_INSECURE: "true"
+    depends_on: [otel-collector]
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.104.0
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes: ["./otel/collector-config.yaml:/etc/otelcol/config.yaml:ro"]
+    ports: ["4317:4317", "4318:4318", "9464:9464"]
+  prometheus:
+    image: prom/prometheus:v2.53.0
+    volumes: ["./prometheus.yml:/etc/prometheus/prometheus.yml:ro"]
+    ports: ["9090:9090"]
+    depends_on: [otel-collector]
+  grafana:
+    image: grafana/grafana:11.1.0
+    ports: ["3000:3000"]
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on: [prometheus]
