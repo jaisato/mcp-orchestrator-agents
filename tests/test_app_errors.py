@@ -95,3 +95,20 @@ def test_tool_rejection_with_non_object_json_keeps_4xx(client, body):
     r = test_client.post("/tasks", json={"tool": "code_runner", "input": {"code": "x"}})
     assert r.status_code == 400
     assert r.json()["detail"] == "Petición rechazada por la tool MCP"
+
+
+def test_adapter_http_exception_is_sanitized_500(client, monkeypatch):
+    test_client, use = client
+    app_module = sys.modules["app"]
+    recorded = []
+    monkeypatch.setattr(app_module.latency_hist, "record", lambda value, attrs: recorded.append(attrs))
+
+    def postprocess(tool, data, user):
+        raise app_module.HTTPException(418, "adapter secret")
+
+    monkeypatch.setattr(app_module.adapter, "postprocess", postprocess)
+    use(lambda request: httpx.Response(200, json={"status": "ok", "data": {}}))
+    r = test_client.post("/tasks", json={"tool": "doc_search", "input": {"q": "mcp"}})
+    assert r.status_code == 500
+    assert "secret" not in r.json()["detail"]
+    assert recorded[-1]["mcp.tool_result_status"] == "error"

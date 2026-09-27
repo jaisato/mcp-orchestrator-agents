@@ -14,6 +14,14 @@ FastAPIInstrumentor.instrument_app(app)
 HTTPXClientInstrumentor().instrument()
 adapter = load_adapter(os.getenv("ADAPTER_TARBALL", "/app/adapters/adapter_v1.tar.gz"))
 
+class _UpstreamResponseError(HTTPException):
+    """Raised by the orchestrator itself for an unusable tool response.
+
+    Only this subclass is passed through unchanged; an HTTPException raised by
+    an adapter's postprocess must not leak its status/detail.
+    """
+
+
 @app.get("/health")
 def health():
     return {"status": "ok", "adapter": adapter.name}
@@ -41,10 +49,10 @@ async def run_task(req: TaskRequest):
                 except ValueError:
                     tool_result = None
             if not isinstance(tool_result, dict):
-                status = "error"; span.set_status(Status(StatusCode.ERROR)); raise HTTPException(502, "Respuesta no válida de la tool MCP")
+                status = "error"; span.set_status(Status(StatusCode.ERROR)); raise _UpstreamResponseError(502, "Respuesta no válida de la tool MCP")
             output = adapter.postprocess(req.tool, tool_result.get("data", {}), req.input)
             return TaskResponse(status="ok", routed_to=url, adapter=adapter.name, output=output)
-        except HTTPException:
+        except _UpstreamResponseError:
             raise
         except httpx.TimeoutException as e:
             status = "timeout"; span.record_exception(e); span.set_status(Status(StatusCode.ERROR)); raise HTTPException(504, "Timeout invocando tool MCP")
