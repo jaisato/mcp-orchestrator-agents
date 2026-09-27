@@ -86,3 +86,12 @@ def test_adapter_value_error_stays_sanitized_500(client, monkeypatch):
     r = test_client.post("/tasks", json={"tool": "doc_search", "input": {"q": "mcp"}})
     assert r.status_code == 500
     assert "secret" not in r.json()["detail"]
+
+
+@pytest.mark.parametrize("body", ["a string", ["a", "list"], None, 42])
+def test_tool_rejection_with_non_object_json_keeps_4xx(client, body):
+    test_client, use = client
+    use(lambda request: httpx.Response(400, json=body))
+    r = test_client.post("/tasks", json={"tool": "code_runner", "input": {"code": "x"}})
+    assert r.status_code == 400
+    assert r.json()["detail"] == "Petición rechazada por la tool MCP"

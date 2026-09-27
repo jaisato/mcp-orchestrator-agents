@@ -55,10 +55,15 @@ async def run_task(req: TaskRequest):
             status = "error"; span.record_exception(e); span.set_status(Status(StatusCode.ERROR))
             upstream = e.response.status_code
             if 400 <= upstream < 500:
+                detail = "Petición rechazada por la tool MCP"
                 try:
-                    detail = e.response.json().get("detail", "Petición rechazada por la tool MCP")
+                    body = e.response.json()
                 except ValueError:
-                    detail = "Petición rechazada por la tool MCP"
+                    body = None
+                # A valid JSON body that is not an object (string, list, null)
+                # has no "detail": keep the upstream 4xx with the generic message.
+                if isinstance(body, dict) and "detail" in body:
+                    detail = body["detail"]
                 raise HTTPException(upstream, detail)
             raise HTTPException(502, f"La tool MCP respondió {upstream}")
         except httpx.HTTPError as e:
