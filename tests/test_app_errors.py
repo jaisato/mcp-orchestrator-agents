@@ -2,11 +2,15 @@
 import io
 import sys
 import tarfile
+import unittest
 from pathlib import Path
 
-import httpx
-import pytest
-from fastapi.testclient import TestClient
+try:
+    import httpx
+    import pytest
+    from fastapi.testclient import TestClient
+except ImportError as exc:  # stdlib-only `python3 -m unittest discover -s tests`
+    raise unittest.SkipTest(f"requires the orchestrator dependencies ({exc.name})") from exc
 
 ROOT = Path(__file__).resolve().parents[1] / "orchestrator"
 
@@ -61,3 +65,24 @@ def test_ok_path(client):
     r = test_client.post("/tasks", json={"tool": "doc_search", "input": {"q": "mcp"}})
     assert r.status_code == 200
     assert r.json()["output"] == {"hits": []}
+
+
+def test_invalid_json_from_tool_is_502(client):
+    test_client, use = client
+    use(lambda request: httpx.Response(200, text="not json"))
+    r = test_client.post("/tasks", json={"tool": "doc_search", "input": {"q": "mcp"}})
+    assert r.status_code == 502
+
+
+def test_adapter_value_error_stays_sanitized_500(client, monkeypatch):
+    test_client, use = client
+    app_module = sys.modules["app"]
+
+    def postprocess(tool, data, user):
+        raise ValueError("secret internal detail")
+
+    monkeypatch.setattr(app_module.adapter, "postprocess", postprocess)
+    use(lambda request: httpx.Response(200, json={"status": "ok", "data": {}}))
+    r = test_client.post("/tasks", json={"tool": "doc_search", "input": {"q": "mcp"}})
+    assert r.status_code == 500
+    assert "secret" not in r.json()["detail"]

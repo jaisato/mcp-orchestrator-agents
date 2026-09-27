@@ -33,9 +33,19 @@ async def run_task(req: TaskRequest):
             async with httpx.AsyncClient(timeout=route["timeout_ms"] / 1000) as client:
                 r = await client.post(url, json={"tool": req.tool, "input": req.input, "tenant": req.tenant})
                 r.raise_for_status()
-                tool_result = r.json()
+                # Only a malformed tool response is an upstream (502) error; a
+                # ValueError from the adapter or response validation below must
+                # stay a sanitized 500.
+                try:
+                    tool_result = r.json()
+                except ValueError:
+                    tool_result = None
+            if not isinstance(tool_result, dict):
+                status = "error"; span.set_status(Status(StatusCode.ERROR)); raise HTTPException(502, "Respuesta no válida de la tool MCP")
             output = adapter.postprocess(req.tool, tool_result.get("data", {}), req.input)
             return TaskResponse(status="ok", routed_to=url, adapter=adapter.name, output=output)
+        except HTTPException:
+            raise
         except httpx.TimeoutException as e:
             status = "timeout"; span.record_exception(e); span.set_status(Status(StatusCode.ERROR)); raise HTTPException(504, "Timeout invocando tool MCP")
         except httpx.HTTPStatusError as e:
@@ -51,7 +61,7 @@ async def run_task(req: TaskRequest):
                     detail = "Petición rechazada por la tool MCP"
                 raise HTTPException(upstream, detail)
             raise HTTPException(502, f"La tool MCP respondió {upstream}")
-        except (httpx.HTTPError, ValueError) as e:
+        except httpx.HTTPError as e:
             status = "error"; span.record_exception(e); span.set_status(Status(StatusCode.ERROR)); raise HTTPException(502, "Error invocando tool MCP")
         except Exception as e:
             status = "error"; span.record_exception(e); span.set_status(Status(StatusCode.ERROR)); raise HTTPException(500, "Error interno del orquestador")
