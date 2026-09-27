@@ -112,3 +112,32 @@ def test_adapter_http_exception_is_sanitized_500(client, monkeypatch):
     assert r.status_code == 500
     assert "secret" not in r.json()["detail"]
     assert recorded[-1]["mcp.tool_result_status"] == "error"
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        lambda: httpx.HTTPStatusError(
+            "boom",
+            request=httpx.Request("GET", "http://internal/x"),
+            response=httpx.Response(403, json={"detail": "adapter secret"}),
+        ),
+        lambda: httpx.ReadTimeout("adapter timeout secret"),
+        lambda: httpx.ConnectError("adapter connect secret"),
+    ],
+)
+def test_adapter_httpx_errors_are_sanitized_500(client, monkeypatch, error):
+    test_client, use = client
+    app_module = sys.modules["app"]
+    recorded = []
+    monkeypatch.setattr(app_module.latency_hist, "record", lambda value, attrs: recorded.append(attrs))
+
+    def postprocess(tool, data, user):
+        raise error()
+
+    monkeypatch.setattr(app_module.adapter, "postprocess", postprocess)
+    use(lambda request: httpx.Response(200, json={"status": "ok", "data": {}}))
+    r = test_client.post("/tasks", json={"tool": "doc_search", "input": {"q": "mcp"}})
+    assert r.status_code == 500
+    assert "secret" not in r.json()["detail"]
+    assert recorded[-1]["mcp.tool_result_status"] == "error"
