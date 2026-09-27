@@ -1,0 +1,63 @@
+"""Orchestrator error mapping; the tool is replaced by an in-process transport."""
+import io
+import sys
+import tarfile
+from pathlib import Path
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+ROOT = Path(__file__).resolve().parents[1] / "orchestrator"
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    tarball = tmp_path / "adapter.tar.gz"
+    code = b"NAME = 'test'\ndef postprocess(tool, data, user): return data\n"
+    with tarfile.open(tarball, "w:gz") as tar:
+        info = tarfile.TarInfo("adapter.py")
+        info.size = len(code)
+        tar.addfile(info, io.BytesIO(code))
+    monkeypatch.setenv("ADAPTER_TARBALL", str(tarball))
+    monkeypatch.setenv("OTEL_SDK_DISABLED", "true")
+    monkeypatch.syspath_prepend(str(ROOT))
+    for name in ("app", "routing", "schemas", "otel", "adapters", "adapters.loader"):
+        sys.modules.pop(name, None)
+    import app as app_module
+
+    def use(handler):
+        real = httpx.AsyncClient
+
+        def factory(*args, **kwargs):
+            return real(*args, transport=httpx.MockTransport(handler), **kwargs)
+
+        monkeypatch.setattr(app_module.httpx, "AsyncClient", factory)
+
+    yield TestClient(app_module.app), use
+    for name in ("app", "routing", "schemas", "otel", "adapters", "adapters.loader"):
+        sys.modules.pop(name, None)
+
+
+def test_tool_rejection_keeps_4xx(client):
+    test_client, use = client
+    use(lambda request: httpx.Response(400, json={"detail": "Código bloqueado por guardrails"}))
+    r = test_client.post("/tasks", json={"tool": "code_runner", "input": {"code": "import os"}})
+    assert r.status_code == 400
+    assert r.json()["detail"] == "Código bloqueado por guardrails"
+
+
+def test_tool_failure_is_502_without_internal_url(client):
+    test_client, use = client
+    use(lambda request: httpx.Response(500, text="boom"))
+    r = test_client.post("/tasks", json={"tool": "doc_search", "input": {"q": "mcp"}})
+    assert r.status_code == 502
+    assert "http://" not in r.json()["detail"]
+
+
+def test_ok_path(client):
+    test_client, use = client
+    use(lambda request: httpx.Response(200, json={"status": "ok", "data": {"hits": []}}))
+    r = test_client.post("/tasks", json={"tool": "doc_search", "input": {"q": "mcp"}})
+    assert r.status_code == 200
+    assert r.json()["output"] == {"hits": []}

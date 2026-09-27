@@ -38,8 +38,23 @@ async def run_task(req: TaskRequest):
             return TaskResponse(status="ok", routed_to=url, adapter=adapter.name, output=output)
         except httpx.TimeoutException as e:
             status = "timeout"; span.record_exception(e); span.set_status(Status(StatusCode.ERROR)); raise HTTPException(504, "Timeout invocando tool MCP")
+        except httpx.HTTPStatusError as e:
+            # The tool rejected the call. A 4xx (e.g. guardrail block) is the
+            # caller's fault and keeps its status and the tool's detail; any
+            # other upstream failure is a 502. Never leak internal URLs.
+            status = "error"; span.record_exception(e); span.set_status(Status(StatusCode.ERROR))
+            upstream = e.response.status_code
+            if 400 <= upstream < 500:
+                try:
+                    detail = e.response.json().get("detail", "Petición rechazada por la tool MCP")
+                except ValueError:
+                    detail = "Petición rechazada por la tool MCP"
+                raise HTTPException(upstream, detail)
+            raise HTTPException(502, f"La tool MCP respondió {upstream}")
+        except (httpx.HTTPError, ValueError) as e:
+            status = "error"; span.record_exception(e); span.set_status(Status(StatusCode.ERROR)); raise HTTPException(502, "Error invocando tool MCP")
         except Exception as e:
-            status = "error"; span.record_exception(e); span.set_status(Status(StatusCode.ERROR)); raise HTTPException(500, str(e))
+            status = "error"; span.record_exception(e); span.set_status(Status(StatusCode.ERROR)); raise HTTPException(500, "Error interno del orquestador")
         finally:
             elapsed = (time.perf_counter() - start) * 1000
             span.set_attribute("mcp.tool_result_status", status)
