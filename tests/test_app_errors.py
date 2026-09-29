@@ -1,0 +1,143 @@
+"""Orchestrator error mapping; the tool is replaced by an in-process transport."""
+import io
+import sys
+import tarfile
+import unittest
+from pathlib import Path
+
+try:
+    import httpx
+    import pytest
+    from fastapi.testclient import TestClient
+except ImportError as exc:  # stdlib-only `python3 -m unittest discover -s tests`
+    raise unittest.SkipTest(f"requires the orchestrator dependencies ({exc.name})") from exc
+
+ROOT = Path(__file__).resolve().parents[1] / "orchestrator"
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    tarball = tmp_path / "adapter.tar.gz"
+    code = b"NAME = 'test'\ndef postprocess(tool, data, user): return data\n"
+    with tarfile.open(tarball, "w:gz") as tar:
+        info = tarfile.TarInfo("adapter.py")
+        info.size = len(code)
+        tar.addfile(info, io.BytesIO(code))
+    monkeypatch.setenv("ADAPTER_TARBALL", str(tarball))
+    monkeypatch.setenv("OTEL_SDK_DISABLED", "true")
+    monkeypatch.syspath_prepend(str(ROOT))
+    for name in ("app", "routing", "schemas", "otel", "adapters", "adapters.loader"):
+        sys.modules.pop(name, None)
+    import app as app_module
+
+    def use(handler):
+        real = httpx.AsyncClient
+
+        def factory(*args, **kwargs):
+            return real(*args, transport=httpx.MockTransport(handler), **kwargs)
+
+        monkeypatch.setattr(app_module.httpx, "AsyncClient", factory)
+
+    yield TestClient(app_module.app), use
+    for name in ("app", "routing", "schemas", "otel", "adapters", "adapters.loader"):
+        sys.modules.pop(name, None)
+
+
+def test_tool_rejection_keeps_4xx(client):
+    test_client, use = client
+    use(lambda request: httpx.Response(400, json={"detail": "Código bloqueado por guardrails"}))
+    r = test_client.post("/tasks", json={"tool": "code_runner", "input": {"code": "import os"}})
+    assert r.status_code == 400
+    assert r.json()["detail"] == "Código bloqueado por guardrails"
+
+
+def test_tool_failure_is_502_without_internal_url(client):
+    test_client, use = client
+    use(lambda request: httpx.Response(500, text="boom"))
+    r = test_client.post("/tasks", json={"tool": "doc_search", "input": {"q": "mcp"}})
+    assert r.status_code == 502
+    assert "http://" not in r.json()["detail"]
+
+
+def test_ok_path(client):
+    test_client, use = client
+    use(lambda request: httpx.Response(200, json={"status": "ok", "data": {"hits": []}}))
+    r = test_client.post("/tasks", json={"tool": "doc_search", "input": {"q": "mcp"}})
+    assert r.status_code == 200
+    assert r.json()["output"] == {"hits": []}
+
+
+def test_invalid_json_from_tool_is_502(client):
+    test_client, use = client
+    use(lambda request: httpx.Response(200, text="not json"))
+    r = test_client.post("/tasks", json={"tool": "doc_search", "input": {"q": "mcp"}})
+    assert r.status_code == 502
+
+
+def test_adapter_value_error_stays_sanitized_500(client, monkeypatch):
+    test_client, use = client
+    app_module = sys.modules["app"]
+
+    def postprocess(tool, data, user):
+        raise ValueError("secret internal detail")
+
+    monkeypatch.setattr(app_module.adapter, "postprocess", postprocess)
+    use(lambda request: httpx.Response(200, json={"status": "ok", "data": {}}))
+    r = test_client.post("/tasks", json={"tool": "doc_search", "input": {"q": "mcp"}})
+    assert r.status_code == 500
+    assert "secret" not in r.json()["detail"]
+
+
+@pytest.mark.parametrize("body", ["a string", ["a", "list"], None, 42])
+def test_tool_rejection_with_non_object_json_keeps_4xx(client, body):
+    test_client, use = client
+    use(lambda request: httpx.Response(400, json=body))
+    r = test_client.post("/tasks", json={"tool": "code_runner", "input": {"code": "x"}})
+    assert r.status_code == 400
+    assert r.json()["detail"] == "Petición rechazada por la tool MCP"
+
+
+def test_adapter_http_exception_is_sanitized_500(client, monkeypatch):
+    test_client, use = client
+    app_module = sys.modules["app"]
+    recorded = []
+    monkeypatch.setattr(app_module.latency_hist, "record", lambda value, attrs: recorded.append(attrs))
+
+    def postprocess(tool, data, user):
+        raise app_module.HTTPException(418, "adapter secret")
+
+    monkeypatch.setattr(app_module.adapter, "postprocess", postprocess)
+    use(lambda request: httpx.Response(200, json={"status": "ok", "data": {}}))
+    r = test_client.post("/tasks", json={"tool": "doc_search", "input": {"q": "mcp"}})
+    assert r.status_code == 500
+    assert "secret" not in r.json()["detail"]
+    assert recorded[-1]["mcp.tool_result_status"] == "error"
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        lambda: httpx.HTTPStatusError(
+            "boom",
+            request=httpx.Request("GET", "http://internal/x"),
+            response=httpx.Response(403, json={"detail": "adapter secret"}),
+        ),
+        lambda: httpx.ReadTimeout("adapter timeout secret"),
+        lambda: httpx.ConnectError("adapter connect secret"),
+    ],
+)
+def test_adapter_httpx_errors_are_sanitized_500(client, monkeypatch, error):
+    test_client, use = client
+    app_module = sys.modules["app"]
+    recorded = []
+    monkeypatch.setattr(app_module.latency_hist, "record", lambda value, attrs: recorded.append(attrs))
+
+    def postprocess(tool, data, user):
+        raise error()
+
+    monkeypatch.setattr(app_module.adapter, "postprocess", postprocess)
+    use(lambda request: httpx.Response(200, json={"status": "ok", "data": {}}))
+    r = test_client.post("/tasks", json={"tool": "doc_search", "input": {"q": "mcp"}})
+    assert r.status_code == 500
+    assert "secret" not in r.json()["detail"]
+    assert recorded[-1]["mcp.tool_result_status"] == "error"

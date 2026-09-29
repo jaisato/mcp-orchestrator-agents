@@ -53,7 +53,7 @@ Servicios:
 
 - Orquestador: `http://localhost:8080`
 - Prometheus: `http://localhost:9090`
-- Grafana: `http://localhost:3000` usuario `admin`, contraseña `admin`
+- Grafana: `http://localhost:3000` usuario `admin`, contraseña `admin` (configurable con `GRAFANA_ADMIN_PASSWORD`). Todos los puertos del compose se publican solo en `127.0.0.1`.
 
 ## Uso API
 
