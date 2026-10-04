@@ -1,5 +1,7 @@
 from typing import Any, Literal
+
 from pydantic import BaseModel, Field
+
 
 class TaskRequest(BaseModel):
     tool: Literal["doc_search", "code_runner"]

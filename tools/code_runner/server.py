@@ -1,6 +1,6 @@
 from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
+from pydantic import BaseModel
 
 app = FastAPI(title="MCP Tool - code_runner")
 FastAPIInstrumentor.instrument_app(app)

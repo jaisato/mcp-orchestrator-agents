@@ -1,13 +1,16 @@
-import os, time
+import os
+import time
+
+import httpx
 from fastapi import FastAPI, HTTPException
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 from opentelemetry.instrumentation.httpx import HTTPXClientInstrumentor
 from opentelemetry.trace import Status, StatusCode
-import httpx
-from schemas import TaskRequest, TaskResponse
-from routing import resolve_route
+
 from adapters.loader import load_adapter
-from otel import tracer, latency_hist
+from otel import latency_hist, tracer
+from routing import resolve_route
+from schemas import TaskRequest, TaskResponse
 
 app = FastAPI(title="MCP Orchestrator with Agent Examples", version="1.0.0")
 FastAPIInstrumentor.instrument_app(app)
