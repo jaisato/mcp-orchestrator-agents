@@ -1,0 +1,11 @@
+# Configuración de ruff (la ejecuta el job de lint del CI compartido con las
+# reglas por defecto; las excepciones puntuales van como `# noqa` con su motivo).
+#
+# orchestrator/ se ejecuta desde su propio directorio (`uvicorn app:app`) y sus
+# módulos se importan entre sí como módulos de primer nivel (`from routing
+# import ...`, `from adapters.loader import ...`), mientras que los tests lo
+# importan como paquete desde la raíz (`orchestrator.routing`). Declarar las dos
+# raíces hace que isort agrupe esos imports como código propio, y no como
+# dependencias de terceros o, en el caso de `otel` y `adapters`, como propios
+# solo por coincidir con los directorios de configuración de la raíz.
+src = [".", "orchestrator"]

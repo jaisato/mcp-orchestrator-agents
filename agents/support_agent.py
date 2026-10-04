@@ -1,5 +1,8 @@
 """Agente realista: enruta preguntas técnicas a doc_search o code_runner vía orquestador."""
-import asyncio, sys, httpx
+import asyncio
+import sys
+
+import httpx
 from rich import print
 
 ORCH = "http://localhost:8080/tasks"
