@@ -55,7 +55,7 @@ def load_adapter(tarball: str) -> Adapter:
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         if not callable(getattr(module, "postprocess", None)):
-            raise ValueError("El adapter debe definir postprocess")
+            raise ValueError("El adapter debe definir postprocess")  # noqa: TRY004  # contrato: todo adapter inválido es ValueError
         return Adapter(getattr(module, "NAME", "unknown"), module, directory)
     except BaseException:
         directory.cleanup()
