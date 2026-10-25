@@ -1,9 +1,11 @@
 from fastapi import FastAPI, HTTPException
+from mcp.server.fastmcp import FastMCP
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 from pydantic import BaseModel
 
 app = FastAPI(title="MCP Tool - code_runner")
 FastAPIInstrumentor.instrument_app(app)
+mcp = FastMCP("code_runner")
 class Invoke(BaseModel):
     tool: str
     input: dict
@@ -25,3 +27,12 @@ def invoke(req: Invoke):
     else:
         result = f"dry_run_ok:{code[:80]}"
     return {"status":"ok", "data":{"code": code, "stdout": str(result), "safety":"sandbox-mock"}}
+
+
+@mcp.tool(name="code_runner", description="Ejecutor controlado de snippets Python demo")
+def code_runner_tool(code: str, tenant: str = "demo") -> dict:
+    return invoke(Invoke(tool="code_runner", input={"code": code}, tenant=tenant))
+
+
+if __name__ == "__main__":
+    mcp.run(transport="stdio")

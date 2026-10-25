@@ -1,9 +1,11 @@
 from fastapi import FastAPI
+from mcp.server.fastmcp import FastMCP
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 from pydantic import BaseModel
 
 app = FastAPI(title="MCP Tool - doc_search")
 FastAPIInstrumentor.instrument_app(app)
+mcp = FastMCP("doc_search")
 
 DOCS = [
     {"id":"rag-001","title":"RAG local","text":"Un RAG combina recuperación semántica con generación para responder con contexto trazable."},
@@ -30,3 +32,12 @@ def invoke(req: Invoke):
             hits.append({**doc, "score": score})
     hits = sorted(hits, key=lambda x: x["score"], reverse=True)[:3] or DOCS[:2]
     return {"status":"ok", "data":{"query": q, "hits": hits}}
+
+
+@mcp.tool(name="doc_search", description="Busca documentos locales de IA engineering")
+def doc_search_tool(q: str, tenant: str = "demo") -> dict:
+    return invoke(Invoke(tool="doc_search", input={"q": q}, tenant=tenant))
+
+
+if __name__ == "__main__":
+    mcp.run(transport="stdio")
