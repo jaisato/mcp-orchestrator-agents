@@ -67,14 +67,16 @@ async def run_task(req: TaskRequest):
                 status = "error"; span.record_exception(e); span.set_status(Status(StatusCode.ERROR)); raise HTTPException(502, "Error invocando tool MCP")
             except Exception as e:  # noqa: BLE001  # último recurso: cualquier otro fallo, al span y como 500 saneado
                 status = "error"; span.record_exception(e); span.set_status(Status(StatusCode.ERROR)); raise HTTPException(500, "Error interno del orquestador")
-            if not isinstance(tool_result, dict):
-                # Malformed (non-JSON or non-object) tool response: upstream error.
+            tool_data = tool_result.get("data", {}) if isinstance(tool_result, dict) else None
+            if not isinstance(tool_data, dict):
+                # Malformed tool response (non-JSON, non-object, or a "data" that
+                # is not an object): upstream error, not an adapter failure.
                 status = "error"; span.set_status(Status(StatusCode.ERROR)); raise HTTPException(502, "Respuesta no válida de la tool MCP")
 
             # 2) Adapter code: whatever it raises (HTTPException, httpx errors,
             #    ValueError...) is an internal failure -> sanitized 500.
             try:
-                output = adapter.postprocess(req.tool, tool_result.get("data", {}), req.input)
+                output = adapter.postprocess(req.tool, tool_data, req.input)
                 return TaskResponse(status="ok", routed_to=url, adapter=adapter.name, output=output)
             except Exception as e:  # noqa: BLE001  # código del adapter cargado en caliente: cualquier fallo es un 500 saneado
                 status = "error"; span.record_exception(e); span.set_status(Status(StatusCode.ERROR)); raise HTTPException(500, "Error interno del orquestador")

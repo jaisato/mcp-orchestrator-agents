@@ -74,6 +74,22 @@ def test_invalid_json_from_tool_is_502(client):
     assert r.status_code == 502
 
 
+@pytest.mark.parametrize("data", [["a", "list"], "a string", None, 42])
+def test_non_object_tool_data_is_502(client, data):
+    test_client, use = client
+    use(lambda request: httpx.Response(200, json={"status": "ok", "data": data}))
+    r = test_client.post("/tasks", json={"tool": "doc_search", "input": {"q": "mcp"}})
+    assert r.status_code == 502
+
+
+def test_tool_response_without_data_reaches_adapter_as_empty_object(client):
+    test_client, use = client
+    use(lambda request: httpx.Response(200, json={"status": "ok"}))
+    r = test_client.post("/tasks", json={"tool": "doc_search", "input": {"q": "mcp"}})
+    assert r.status_code == 200
+    assert r.json()["output"] == {}
+
+
 def test_adapter_value_error_stays_sanitized_500(client, monkeypatch):
     test_client, use = client
     app_module = sys.modules["app"]
