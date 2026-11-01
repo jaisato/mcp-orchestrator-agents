@@ -22,3 +22,36 @@ def test_fastmcp_tools_registered_and_invocable():
     ds_res = asyncio.run(doc_search_mcp.call_tool("doc_search", {"q": "MCP protocol"}))
     ds_content = ds_res[0] if isinstance(ds_res, tuple) else ds_res
     assert ds_content and "mcp-001" in ds_content[0].text
+
+
+def test_code_runner_guardrail_messages():
+    import pytest
+    from fastapi.testclient import TestClient
+    from mcp.server.fastmcp.exceptions import ToolError
+
+    from tools.code_runner import server
+
+    r = TestClient(server.app).post("/mcp/invoke", json={"tool": "code_runner", "input": {"code": "import os"}})
+    assert r.status_code == 400
+    assert r.json() == {"detail": server.GUARDRAIL_MESSAGE}
+
+    with pytest.raises(ToolError) as excinfo:
+        asyncio.run(code_runner_mcp.call_tool("code_runner", {"code": "open('/etc/passwd')"}))
+    assert str(excinfo.value).endswith(server.GUARDRAIL_MESSAGE)
+    assert "400" not in str(excinfo.value)
+
+
+def test_tool_tracing_is_installed_only_with_an_otlp_endpoint(monkeypatch):
+    from tools.code_runner import server
+
+    installed = []
+    monkeypatch.setattr(server.trace, "set_tracer_provider", installed.append)
+    monkeypatch.delenv("OTEL_EXPORTER_OTLP_ENDPOINT", raising=False)
+    monkeypatch.delenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", raising=False)
+    server._setup_tracing()
+    assert installed == []
+
+    monkeypatch.setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://otel-collector:4317")
+    server._setup_tracing()
+    assert len(installed) == 1
+    installed[0].shutdown()

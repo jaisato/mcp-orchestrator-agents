@@ -147,7 +147,7 @@ Cada llamada del orquestador crea un span `mcp.tool.invoke` con atributos:
 - `mcp.adapter.name`
 - `mcp.tool.timeout_ms`
 - `mcp.tool_result_status`
-- `tenant`
+- `tenant` (1-64 caracteres `[A-Za-z0-9_.-]`; con otro valor `/tasks` responde 422 antes de llamar a la tool)
 
 También registra el histograma `mcp_tool_latency_ms` con labels por tool, adapter y status.
 

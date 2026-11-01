@@ -157,3 +157,15 @@ def test_adapter_httpx_errors_are_sanitized_500(client, monkeypatch, error):
     assert r.status_code == 500
     assert "secret" not in r.json()["detail"]
     assert recorded[-1]["mcp.tool_result_status"] == "error"
+
+
+@pytest.mark.parametrize("tenant", ["", "x" * 65, "a b", "evil\nlog"])
+def test_invalid_tenant_is_rejected_before_calling_the_tool(client, tenant):
+    test_client, use = client
+
+    def handler(request):
+        raise AssertionError("the tool must not be called")
+
+    use(handler)
+    r = test_client.post("/tasks", json={"tool": "doc_search", "input": {"q": "mcp"}, "tenant": tenant})
+    assert r.status_code == 422

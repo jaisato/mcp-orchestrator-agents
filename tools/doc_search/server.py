@@ -1,7 +1,36 @@
+import os
+
 from fastapi import FastAPI
 from mcp.server.fastmcp import FastMCP
+from opentelemetry import trace
+from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
+from opentelemetry.sdk.resources import Resource
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import BatchSpanProcessor
 from pydantic import BaseModel
+
+
+def _setup_tracing() -> None:
+    """Exporta por OTLP los spans del servicio.
+
+    FastAPIInstrumentor solo crea spans si hay un TracerProvider del SDK; sin él
+    usaba el proveedor no-op y, aunque docker-compose fija OTEL_SERVICE_NAME y
+    OTEL_EXPORTER_OTLP_ENDPOINT, la traza que propaga el orquestador (cabecera
+    traceparent de HTTPXClientInstrumentor) terminaba en él: la tool nunca
+    aparecía en el collector. Resource.create() toma el nombre de
+    OTEL_SERVICE_NAME y el SDK respeta OTEL_SDK_DISABLED. Sin endpoint
+    configurado (tests, `python server.py` por stdio) no se instala nada, para
+    no reintentar conexiones a localhost:4317 ni ensuciar stderr.
+    """
+    if not (os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT") or os.getenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT")):
+        return
+    provider = TracerProvider(resource=Resource.create())
+    provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter()))
+    trace.set_tracer_provider(provider)
+
+
+_setup_tracing()
 
 app = FastAPI(title="MCP Tool - doc_search")
 FastAPIInstrumentor.instrument_app(app)
