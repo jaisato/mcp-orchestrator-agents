@@ -1,10 +1,13 @@
 """Agente DevOps: genera un diagnóstico usando búsqueda documental y validación de snippet."""
 import asyncio
+import os
 
 import httpx
 from rich import print
 
-ORCH = "http://localhost:8080/tasks"
+# Configurable: dentro de la imagen de agents/Dockerfile, localhost es el propio
+# contenedor y el orquestador no está ahí (en Compose es http://orchestrator:8080).
+ORCH = os.getenv("ORCHESTRATOR_URL", "http://localhost:8080").rstrip("/") + "/tasks"
 
 async def call(tool, input):
     async with httpx.AsyncClient(timeout=10) as client:

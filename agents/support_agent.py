@@ -1,11 +1,14 @@
 """Agente realista: enruta preguntas técnicas a doc_search o code_runner vía orquestador."""
 import asyncio
+import os
 import sys
 
 import httpx
 from rich import print
 
-ORCH = "http://localhost:8080/tasks"
+# Configurable: dentro de la imagen de agents/Dockerfile, localhost es el propio
+# contenedor y el orquestador no está ahí (en Compose es http://orchestrator:8080).
+ORCH = os.getenv("ORCHESTRATOR_URL", "http://localhost:8080").rstrip("/") + "/tasks"
 
 def choose_tool(message: str) -> tuple[str, dict]:
     low = message.lower()

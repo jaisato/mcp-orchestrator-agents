@@ -85,6 +85,8 @@ curl -i http://localhost:8080/tasks \
 
 Los agentes no llaman directamente a las tools. Llaman al orquestador, que enruta, aplica adapter y emite telemetría.
 
+Llaman a `http://localhost:8080` salvo que `ORCHESTRATOR_URL` diga otra cosa (desde un contenedor, por ejemplo `docker run --network <red-de-compose> -e ORCHESTRATOR_URL=http://orchestrator:8080 ...` con la imagen de `agents/`).
+
 ### Agente de soporte técnico
 
 Decide `doc_search` o `code_runner` con reglas simples:
