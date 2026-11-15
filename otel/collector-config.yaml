@@ -12,6 +12,11 @@ exporters:
     verbosity: basic
   prometheus:
     endpoint: 0.0.0.0:9464
+    # Sin esto el exportador añade la unidad al nombre: el histograma
+    # mcp_tool_latency_ms (unidad "ms") se publicaba como
+    # mcp_tool_latency_ms_milliseconds_* y el dashboard de Grafana y las
+    # consultas del README (mcp_tool_latency_ms_count/_sum) no mostraban datos.
+    add_metric_suffixes: false
 service:
   pipelines:
     traces:
