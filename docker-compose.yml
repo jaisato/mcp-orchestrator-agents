@@ -5,12 +5,15 @@ services:
     environment:
       DOC_SEARCH_URL: http://tool-doc-search:8091
       CODE_RUNNER_URL: http://tool-code-runner:8092
-      ADAPTER_TARBALL: /app/adapters/${ADAPTER_FILE:-adapter_v1.tar.gz}
+      ADAPTER_TARBALL: /adapters/${ADAPTER_FILE:-adapter_v1.tar.gz}
       OTEL_SERVICE_NAME: mcp-orchestrator
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
       OTEL_EXPORTER_OTLP_INSECURE: "true"
     volumes:
-      - ./adapters:/app/adapters:ro
+      # Los .tar.gz van fuera de /app: /app/adapters es el paquete Python de la
+      # imagen (adapters/loader.py) y montarlos encima lo tapaba, con lo que el
+      # orquestador no arrancaba (ModuleNotFoundError: adapters.loader).
+      - ./adapters:/adapters:ro
     depends_on: [tool-doc-search, tool-code-runner, otel-collector]
   tool-doc-search:
     build: ./tools/doc_search

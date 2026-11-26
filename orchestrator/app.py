@@ -15,7 +15,9 @@ from schemas import TaskRequest, TaskResponse
 app = FastAPI(title="MCP Orchestrator with Agent Examples", version="1.0.0")
 FastAPIInstrumentor.instrument_app(app)
 HTTPXClientInstrumentor().instrument()
-adapter = load_adapter(os.getenv("ADAPTER_TARBALL", "/app/adapters/adapter_v1.tar.gz"))
+# Mismo sitio que en docker-compose.yml: fuera de /app/adapters, que es el paquete
+# Python con loader.py (un volumen montado ahí lo taparía).
+adapter = load_adapter(os.getenv("ADAPTER_TARBALL", "/adapters/adapter_v1.tar.gz"))
 
 @app.get("/health")
 def health():
