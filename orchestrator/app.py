@@ -11,8 +11,11 @@ from adapters.loader import load_adapter
 from otel import latency_hist, tracer
 from routing import resolve_route
 from schemas import TaskRequest, TaskResponse
+from strict_json import StrictJSONRoute
 
 app = FastAPI(title="MCP Orchestrator with Agent Examples", version="1.0.0")
+# Antes de declarar las rutas: NaN/Infinity y surrogates sueltos dan 422 (ver strict_json.py).
+app.router.route_class = StrictJSONRoute
 FastAPIInstrumentor.instrument_app(app)
 HTTPXClientInstrumentor().instrument()
 # Mismo sitio que en docker-compose.yml: fuera de /app/adapters, que es el paquete

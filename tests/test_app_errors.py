@@ -26,7 +26,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setenv("ADAPTER_TARBALL", str(tarball))
     monkeypatch.setenv("OTEL_SDK_DISABLED", "true")
     monkeypatch.syspath_prepend(str(ROOT))
-    for name in ("app", "routing", "schemas", "otel", "adapters", "adapters.loader"):
+    for name in ("app", "routing", "schemas", "strict_json", "otel", "adapters", "adapters.loader"):
         sys.modules.pop(name, None)
     import app as app_module
 
@@ -39,7 +39,7 @@ def client(tmp_path, monkeypatch):
         monkeypatch.setattr(app_module.httpx, "AsyncClient", factory)
 
     yield TestClient(app_module.app), use
-    for name in ("app", "routing", "schemas", "otel", "adapters", "adapters.loader"):
+    for name in ("app", "routing", "schemas", "strict_json", "otel", "adapters", "adapters.loader"):
         sys.modules.pop(name, None)
 
 
@@ -169,3 +169,38 @@ def test_invalid_tenant_is_rejected_before_calling_the_tool(client, tenant):
     use(handler)
     r = test_client.post("/tasks", json={"tool": "doc_search", "input": {"q": "mcp"}, "tenant": tenant})
     assert r.status_code == 422
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        # json.loads acepta NaN y escapes \ud800 sin pareja: la llamada a la tool
+        # fallaba al serializarse y /tasks respondía 500 (o el 422 del tenant no se
+        # podía serializar y salía un 500 sin manejar).
+        '{"tool": "doc_search", "input": {"q": NaN}}',
+        '{"tool": "doc_search", "input": {"q": -Infinity}}',
+        '{"tool": "doc_search", "input": {"q": "a\\ud800"}}',
+        '{"tool": "doc_search", "input": {"\\udfff": "q"}}',
+        '{"tool": "doc_search", "input": {"q": "ok"}, "tenant": "\\ud800"}',
+    ],
+)
+def test_json_the_tool_cannot_receive_is_422_not_500(client, body):
+    test_client, use = client
+    calls = []
+    use(lambda request: calls.append(request) or httpx.Response(200, json={"status": "ok", "data": {}}))
+    r = TestClient(test_client.app, raise_server_exceptions=False).post(
+        "/tasks", content=body, headers={"content-type": "application/json"}
+    )
+    assert r.status_code == 422, r.text
+    assert r.json()["detail"][0]["type"] == "json_invalid"
+    assert calls == []
+
+
+def test_paired_surrogate_escape_reaches_the_tool(client):
+    test_client, use = client
+    seen = []
+    use(lambda request: seen.append(request.content) or httpx.Response(200, json={"status": "ok", "data": {}}))
+    body = '{"tool": "doc_search", "input": {"q": "\\ud83d\\ude00"}}'
+    r = test_client.post("/tasks", content=body, headers={"content-type": "application/json"})
+    assert r.status_code == 200, r.text
+    assert "\U0001f600".encode() in seen[0]
