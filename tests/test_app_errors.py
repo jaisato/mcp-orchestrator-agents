@@ -182,6 +182,9 @@ def test_invalid_tenant_is_rejected_before_calling_the_tool(client, tenant):
         '{"tool": "doc_search", "input": {"q": "a\\ud800"}}',
         '{"tool": "doc_search", "input": {"\\udfff": "q"}}',
         '{"tool": "doc_search", "input": {"q": "ok"}, "tenant": "\\ud800"}',
+        # 1e999 no es una constante: desborda el float y json.loads lo deja en inf.
+        '{"tool": "doc_search", "input": {"q": [{"a": 1e999}]}}',
+        '{"tool": "doc_search", "input": {"q": "ok"}, "tenant": -1e999}',
     ],
 )
 def test_json_the_tool_cannot_receive_is_422_not_500(client, body):
