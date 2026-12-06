@@ -237,3 +237,7 @@ mientras vive el adaptador y se limpian si la carga falla o al liberarlo.
 
 Los adaptadores ejecutan código Python y deben proceder de una fuente de
 confianza; la validación del TAR protege la extracción, no aísla su ejecución.
+
+## Licencia
+
+[MIT](LICENSE).
