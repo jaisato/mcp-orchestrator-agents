@@ -55,3 +55,13 @@ def test_tool_tracing_is_installed_only_with_an_otlp_endpoint(monkeypatch):
     server._setup_tracing()
     assert len(installed) == 1
     installed[0].shutdown()
+
+
+def test_tools_reject_oversized_bodies_without_reading_them(raw_post):
+    from tools.code_runner import server as code_runner
+    from tools.doc_search import server as doc_search
+
+    for server in (code_runner, doc_search):
+        status, delivered = raw_post(server.app, "/mcp/invoke", [b"{}"], declared=server.MAX_BODY_BYTES + 1)
+        assert status == 413
+        assert delivered == 0

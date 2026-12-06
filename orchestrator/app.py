@@ -21,12 +21,17 @@ HTTPXClientInstrumentor().instrument()
 # Mismo sitio que en docker-compose.yml: fuera de /app/adapters, que es el paquete
 # Python con loader.py (un volumen montado ahí lo taparía).
 adapter = load_adapter(os.getenv("ADAPTER_TARBALL", "/adapters/adapter_v1.tar.gz"))
+# Tope del cuerpo de /tasks. La entrada de una tool es una consulta o un snippet (unos KB), pero FastAPI no
+# acota el cuerpo y lo lee entero antes de validarlo, también el de una petición simple de otra web (sin
+# preflight CORS) que luego rechaza por Content-Type: unos GB dejaban al orquestador sin memoria. Por encima,
+# 413 sin leerlo (o en cuanto se pasa, si llega por trozos). Las tools aceptan esto más un margen.
+MAX_BODY_BYTES = 1024 * 1024
 
 @app.get("/health")
 def health():
     return {"status": "ok", "adapter": adapter.name}
 
-@app.post("/tasks", response_model=TaskResponse)
+@app.post("/tasks", response_model=TaskResponse, max_body_size=MAX_BODY_BYTES)
 async def run_task(req: TaskRequest):
     route = resolve_route(req.tool)
     url = route["url"].rstrip("/") + "/mcp/invoke"
