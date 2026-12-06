@@ -32,7 +32,10 @@ def _setup_tracing() -> None:
 
 _setup_tracing()
 
-app = FastAPI(title="MCP Tool - doc_search")
+# Tope del cuerpo de /mcp/invoke: el de /tasks en el orquestador (1 MiB) más un margen para "tool" y
+# "tenant", que añade al reenviar. Sin él, FastAPI leía entero cualquier cuerpo antes de validarlo.
+MAX_BODY_BYTES = 1024 * 1024 + 4096
+app = FastAPI(title="MCP Tool - doc_search", max_body_size=MAX_BODY_BYTES)
 FastAPIInstrumentor.instrument_app(app)
 mcp = FastMCP("doc_search")
 

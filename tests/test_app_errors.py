@@ -207,3 +207,40 @@ def test_paired_surrogate_escape_reaches_the_tool(client):
     r = test_client.post("/tasks", content=body, headers={"content-type": "application/json"})
     assert r.status_code == 200, r.text
     assert "\U0001f600".encode() in seen[0]
+
+
+@pytest.mark.parametrize("declared", [True, False], ids=["content-length", "chunked"])
+def test_oversized_body_is_413_without_reading_it_whole(client, raw_post, declared):
+    # FastAPI no acota el cuerpo y lo leía entero antes de validarlo: unos GB (también los de una petición
+    # simple de otra web, que luego rechaza por Content-Type) dejaban al orquestador sin memoria.
+    test_client, use = client
+
+    def handler(request):
+        raise AssertionError("the tool must not be called")
+
+    use(handler)
+    limit = sys.modules["app"].MAX_BODY_BYTES
+    chunk = b"a" * (64 * 1024)
+    chunks = [b'{"tool": "doc_search", "input": {"q": "', *([chunk] * (limit // len(chunk) * 4))]
+    status, delivered = raw_post(
+        test_client.app, "/tasks", chunks, declared=sum(map(len, chunks)) if declared else None
+    )
+    assert status == 413
+    # Con Content-Length no se lee nada; por trozos, como mucho el tope y el trozo que lo pasa.
+    assert delivered == 0 if declared else delivered <= limit + len(chunk)
+
+
+def test_body_just_under_the_limit_still_reaches_the_tool(client):
+    test_client, use = client
+    seen = []
+    use(lambda request: seen.append(len(request.content)) or httpx.Response(200, json={"status": "ok", "data": {}}))
+    limit = sys.modules["app"].MAX_BODY_BYTES
+    prefix, suffix = '{"tool": "code_runner", "input": {"code": "', '"}, "tenant": "agent-support"}'
+    body = prefix + "x" * (limit - len(prefix) - len(suffix)) + suffix
+    assert len(body.encode()) == limit
+    r = test_client.post("/tasks", content=body, headers={"content-type": "application/json"})
+    assert r.status_code == 200, r.text
+    # Lo que se reenvía a la tool cabe en su tope (el del orquestador más un margen).
+    from tools.code_runner import server
+
+    assert seen and seen[0] <= server.MAX_BODY_BYTES
